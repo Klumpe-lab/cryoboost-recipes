@@ -1,0 +1,141 @@
+Bootstrap: docker
+From: ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+# ubuntu:24.04 on 2026-11-25, by digest (Apptainer takes a tag or a digest, not both).
+
+# pytom-match-pick 0.14.1 with five changes of ours that wait upstream as pull requests, in the environment of
+# pytom-match-pick-0.14.0_cupy-13.6.0_cuda12.9_ubuntu24.04 (the same conda lock, and the same pip lock without pytom).
+# The source is four public commits of our fork, https://github.com/rtviii/pytom-match-pick:
+#   012b0ce  on top of 9b2a865 and e6c5830, on upstream's 0.14.1 (a0b1e4b). It holds three of the changes. A search
+#            with --tomogram-mask that is split into pieces reads the mask where each piece is, and keeps its statistics
+#            and its pieces (pull request 386). A masked search is cropped to the mask's bounding box (388). Every piece
+#            of a split is shrunk to the mask inside it, so the pieces follow the mask instead of tiling its box (391).
+#            Positions that no piece scored hold -inf in both maps.
+#   5776863  a later commit of pull request 388: a mask at a side of the tomogram no longer leaves a search range
+#            thinner than the template.
+#   f414b07  the sum of squares behind sigma took nine tenths of every rotation (385). The scores and angles are
+#            unchanged bit for bit; sigma moves in its fifth digit, because the order of a summation changed.
+#   52a3f3a  on top of f414b07: after the transforms of a rotation the volume is read once in place of five times, and
+#            the inverse transform neither copies its input nor scales its output (387). A rotation is 1.2 to 1.5 times
+#            faster; scores, angles and sigma are unchanged bit for bit.
+# When upstream has released them, an image of that release from PyPI takes the place of this one.
+# New in 0.14.1 itself: the tomogram is filtered once for all pieces of a split and kept as a file in the output folder
+# until the run ends, so a split search needs the tomogram's size more room there.
+
+%files
+    build_env.sh /opt/crboost/build_env.sh
+    licenses.py /opt/crboost/licenses.py
+    pytom-match-pick-0.14.0_cupy-13.6.0_cuda12.9_ubuntu24.04.conda.lock /opt/locks/conda.lock
+    pytom-match-pick-0.14.1-012b0ce-5776863-52a3f3a_cupy-13.6.0_cuda12.9_ubuntu24.04.pip.lock /opt/locks/pip.lock
+
+%environment
+    export PYTHONNOUSERSITE=1
+    export PYTHONPATH=""
+    export PYTHONHOME=""
+    export PATH="/opt/miniforge3/envs/pytom/bin:/opt/miniforge3/bin:$PATH"
+    export LD_LIBRARY_PATH="/opt/miniforge3/envs/pytom/lib:$LD_LIBRARY_PATH"
+
+%post
+    set -e
+    . /opt/crboost/build_env.sh
+    apt_install ca-certificates curl patch
+    install_miniforge
+
+    conda create -n pytom -y --file /opt/locks/conda.lock
+    P=/opt/miniforge3/envs/pytom/bin/python
+    $P -m pip install --no-cache-dir --no-deps --only-binary :all: --require-hashes -r /opt/locks/pip.lock
+
+    # pytom-match-pick from the four commits. Its build needs setuptools only, which the conda lock holds, so
+    # nothing is resolved or downloaded for it (--no-build-isolation, --no-deps).
+    FORK=https://github.com/rtviii/pytom-match-pick
+    BASE=012b0cec11ca1e1ccfafd8ee10aef5c685cbc5fa
+    RANGE=57768638ca042abd60e1be0b327002b72c9a5ed2
+    STATS=f414b07b1f32dd421837776cdbc239fb44937dfb
+    LOOP=52a3f3a8d9037c8abdcb5bacca500c0cf03fda5b
+    mkdir -p /opt/src/pytom-match-pick
+    curl -fsSL --retry 5 --retry-all-errors -o /opt/src/base.tar.gz $FORK/archive/$BASE.tar.gz
+    curl -fsSL --retry 5 --retry-all-errors -o /opt/src/range.patch $FORK/commit/$RANGE.patch
+    curl -fsSL --retry 5 --retry-all-errors -o /opt/src/stats.patch $FORK/commit/$STATS.patch
+    curl -fsSL --retry 5 --retry-all-errors -o /opt/src/loop.patch $FORK/commit/$LOOP.patch
+    tar -xzf /opt/src/base.tar.gz -C /opt/src/pytom-match-pick --strip-components=1
+    (cd /opt/src/pytom-match-pick && patch -p1 < /opt/src/range.patch && patch -p1 < /opt/src/stats.patch \
+        && patch -p1 < /opt/src/loop.patch)
+    rm /opt/src/base.tar.gz
+    $P -m pip install --no-cache-dir --no-deps --no-build-isolation /opt/src/pytom-match-pick
+    conda_clean
+
+    # Verify here, not in %test: a failing %test does not fail an Apptainer build.
+    $P -m pip check
+    $P -c "import pytom_tm, importlib.metadata as m; v = m.version('pytom-match-pick'); print('pytom-match-pick', v); assert v == '0.14.1', v"
+    $P -c "import numpy, scipy, cupy; print('numpy', numpy.__version__, 'scipy', scipy.__version__, 'cupy', cupy.__version__); assert (numpy.__version__, cupy.__version__) == ('2.4.6', '13.6.0')"
+    # The installed package is the source that was tested: one digest over its Python files (name, then content).
+    $P - <<'EOF'
+import hashlib, pathlib, pytom_tm
+
+root = pathlib.Path(pytom_tm.__file__).parent
+h = hashlib.sha256()
+files = sorted(root.rglob("*.py"))
+for f in files:
+    h.update(f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes())
+want = "ab76764003f0e6bf6e8983d2f60c6098be62a3ba8dea0cc9c6bc4ea90d3fbed3"
+assert (len(files), h.hexdigest()) == (17, want), (len(files), h.hexdigest())
+print("pytom_tm source", h.hexdigest())
+EOF
+    # No CUDA toolkit outside the environment: cupy must take its headers from the environment's own CUDA.
+    test ! -e /usr/local/cuda
+    # NVRTC (>= 12.8 targets sm_100) compiles a kernel the way cupy does, with cupy's own include directories; no
+    # GPU or driver is needed for that. pytom_match_template.py --help initialises CUDA, so it runs on a GPU node.
+    $P - <<'EOF'
+import os
+from cupy import _environment as env
+from cupy._core.core import _get_header_dir_path
+from cupy.cuda import nvrtc
+
+assert nvrtc.getVersion() >= (12, 8), nvrtc.getVersion()
+include = [_get_header_dir_path(), *(env._get_include_dir_from_conda_or_wheel(12, 9) or [])]
+assert any(os.path.exists(os.path.join(d, "cuda_fp16.h")) for d in include[1:]), include
+src = r'''
+#include <cupy/complex.cuh>
+#include <cuda_fp16.h>
+extern "C" __global__ void k(const complex<float>* a, float* o, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) o[i] = abs(a[i]) + __half2float(__float2half(1.0f));
+}
+'''
+prog = nvrtc.createProgram(src, "k.cu", [], [])
+nvrtc.compileProgram(prog, ["--gpu-architecture=sm_100", "--std=c++17", *(f"-I{d}" for d in include)])
+print("nvrtc", nvrtc.getVersion(), "compiles for sm_100 from", include[1:])
+EOF
+
+    # The licences: pytom-match-pick is GPL, so its source is named and kept: the four commits,
+    # and the tree they make in /opt/src/pytom-match-pick.
+    record_part pytom-match-pick GPL-2.0 $FORK \
+        "$BASE with $RANGE, $STATS and $LOOP applied (upstream 0.14.1, a0b1e4b8ff199c47c88d1c23dafd25f8da30b74f, and five branches)" \
+        /opt/src/pytom-match-pick/LICENSE /opt/src/range.patch /opt/src/stats.patch /opt/src/loop.patch
+    licenses_finish $P
+
+%test
+    # The real checks run at the end of %post (a failing %test does not fail the build).
+    test -x /opt/miniforge3/envs/pytom/bin/pytom_match_template.py
+
+%runscript
+    if [ $# -gt 0 ]; then
+        exec "$@"
+    else
+        exec /bin/bash
+    fi
+
+%labels
+    crboost.tool pytom
+    crboost.def pytom-match-pick-0.14.1-012b0ce-5776863-52a3f3a_cupy-13.6.0_cuda12.9_ubuntu24.04
+    org.opencontainers.image.title pytom-match-pick
+    org.opencontainers.image.version 0.14.1-012b0ce-5776863-52a3f3a
+    org.opencontainers.image.source https://github.com/Klumpe-lab/cryoboost-recipes
+    org.opencontainers.image.licenses GPL-2.0 (pytom-match-pick); packages under their own, see /opt/licenses
+
+%help
+    pytom-match-pick 0.14.1 with five changes that wait upstream (a masked search split into pieces, a masked
+    search cropped to its mask's box, the pieces of a split shrunk to the mask, a faster search statistic, one
+    pass over the volume after the transforms of a rotation), cupy
+    13.6.0 on CUDA 12.9 from conda-forge (NVRTC 12.9 compiles for sm_100), on Ubuntu 24.04. The source is in
+    /opt/src/pytom-match-pick.
+    Use with: apptainer exec --nv <image>.sif pytom_match_template.py

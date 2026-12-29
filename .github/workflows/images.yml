@@ -1,0 +1,115 @@
+# Builds images from their recipes on GitHub's machines, to show that they still build. The build runs as a user without
+# root and without a range of user numbers (/etc/subuid): the strictest machine that a recipe has to build on.
+# It publishes nothing.
+#
+# A push to main or a pull request builds the recipes that it changed. By hand (Actions, images, Run workflow), name the
+# images to build, or none for all of them. The very first push builds nothing: start all of them by hand once.
+name: images
+
+on:
+  push:
+    branches: [main]
+    paths: ["images/**"]
+  pull_request:
+    paths: ["images/**"]
+  workflow_dispatch:
+    inputs:
+      images:
+        description: "Images to build, separated by spaces: the start of each recipe's name (relion warp). Empty: all"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    if: ${{ !github.event.created }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      recipes: ${{ steps.pick.outputs.recipes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          OLD: ${{ github.event.pull_request.base.sha || github.event.before }}
+          NEW: ${{ github.sha }}
+          WANTED: ${{ inputs.images }}
+        run: |
+          set -f
+          all="$RUNNER_TEMP/all.txt"
+          chosen="$RUNNER_TEMP/chosen.txt"
+          find images -maxdepth 1 -name '*.def' -printf '%f\n' | sed 's|\.def$||' | sort > "$all"
+          if [ "$EVENT" != workflow_dispatch ]; then
+            python3 images/changed.py "$OLD" "$NEW" > "$chosen"
+          elif [ -z "$WANTED" ]; then
+            cp "$all" "$chosen"
+          else
+            : > "$chosen"
+            for w in $WANTED; do
+              matches=$(awk -v p="${w%.def}" 'index($0, p) == 1' "$all")
+              if [ "$(printf '%s' "$matches" | grep -c .)" -ne 1 ]; then
+                echo "::error::'$w' has to start the name of exactly one of these recipes:"
+                cat "$all"
+                exit 1
+              fi
+              echo "$matches" >> "$chosen"
+            done
+          fi
+          recipes=$(sort -u "$chosen" | jq -R . | jq -cs .)
+          echo "building: $recipes"
+          echo "recipes=$recipes" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: list
+    if: ${{ needs.list.result == 'success' && needs.list.outputs.recipes != '[]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      # Four at a time: with nine at once, Ubuntu's snapshot server refused requests for many minutes.
+      max-parallel: 4
+      matrix:
+        recipe: ${{ fromJSON(needs.list.outputs.recipes) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Room on disk
+        run: |
+          # The preinstalled toolchains that the build never uses. RELION's build holds about 40 GB.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / /mnt
+      - name: Apptainer 1.5.4, checked
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/apptainer.deb" \
+            https://github.com/apptainer/apptainer/releases/download/v1.5.4/apptainer_1.5.4_amd64.deb
+          echo "281cf9bd68f16b6f7c34a3a94d77668bc327b9c09db0412ce7890162734a97f7  $RUNNER_TEMP/apptainer.deb" \
+            | sha256sum -c -
+          sudo apt-get install -y "$RUNNER_TEMP/apptainer.deb"
+          apptainer --version
+      - name: No range of user numbers for the builder, as on many clusters
+        run: sudo sed -i "/^$(id -un):/d" /etc/subuid /etc/subgid
+      - name: User namespaces allowed, as on a cluster
+        # Ubuntu 24.04's AppArmor keeps unprivileged programs out of user namespaces, which a build without root
+        # needs ("Could not write info to setgroups: Permission denied" in %post). Clusters allow them.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build ${{ matrix.recipe }}
+        # RELION takes the longest, about an hour here, and apt_install may wait up to 45 minutes in each stage for the
+        # snapshot server. A build that still runs after four hours is stuck.
+        timeout-minutes: 240
+        env:
+          # Both on /mnt, the larger disk: the unpacked build, and the layers of the base images (CUDA's are gigabytes).
+          APPTAINER_TMPDIR: /mnt/apptainer-tmp
+          APPTAINER_CACHEDIR: /mnt/apptainer-cache
+          RECIPE: ${{ matrix.recipe }}
+        run: |
+          sudo mkdir -p "$APPTAINER_TMPDIR" "$APPTAINER_CACHEDIR" /mnt/images
+          sudo chown "$(id -u):$(id -g)" "$APPTAINER_TMPDIR" "$APPTAINER_CACHEDIR" /mnt/images
+          images/build.sh "$RECIPE" /mnt/images
+          df -h / /mnt
