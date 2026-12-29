@@ -1,9 +1,12 @@
-# Builds images from their recipes on GitHub's machines, to show that they still build. The build runs as a user without
-# root and without a range of user numbers (/etc/subuid): the strictest machine that a recipe has to build on.
-# It publishes nothing.
+# Builds images from their recipes on GitHub's machines. The build runs as a user without root and without a range of
+# user numbers (/etc/subuid): the strictest machine that a recipe has to build on.
 #
-# A push to main or a pull request builds the recipes that it changed. By hand (Actions, images, Run workflow), name the
-# images to build, or none for all of them. The very first push builds nothing: start all of them by hand once.
+# A push to main or a pull request builds the recipes that it changed, to show that they still build. It publishes
+# nothing. By hand (Actions, images, Run workflow), name the images to build, or none for all of them. If you tick
+# "publish", each image then goes to GitHub's registry as oras://ghcr.io/<owner>/cryoboost-images:<name of its recipe>.
+# There it takes the place of an older image with the same name.
+#
+# The very first push builds nothing: start all of them by hand once.
 name: images
 
 on:
@@ -18,6 +21,10 @@ on:
         description: "Images to build, separated by spaces: the start of each recipe's name (relion warp). Empty: all"
         type: string
         default: ""
+      publish:
+        description: "Publish the images once they are built. Only from main"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,8 +47,13 @@ jobs:
           OLD: ${{ github.event.pull_request.base.sha || github.event.before }}
           NEW: ${{ github.sha }}
           WANTED: ${{ inputs.images }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -f
+          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Images are published from main only, so that main always holds their recipes"
+            exit 1
+          fi
           all="$RUNNER_TEMP/all.txt"
           chosen="$RUNNER_TEMP/chosen.txt"
           find images -maxdepth 1 -name '*.def' -printf '%f\n' | sed 's|\.def$||' | sort > "$all"
@@ -70,6 +82,9 @@ jobs:
     if: ${{ needs.list.result == 'success' && needs.list.outputs.recipes != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    permissions:
+      contents: read
+      packages: write # for the last step. GitHub never gives this right to a pull request from a fork.
     strategy:
       fail-fast: false
       # Four at a time: with nine at once, Ubuntu's snapshot server refused requests for many minutes.
@@ -113,3 +128,21 @@ jobs:
           sudo chown "$(id -u):$(id -g)" "$APPTAINER_TMPDIR" "$APPTAINER_CACHEDIR" /mnt/images
           images/build.sh "$RECIPE" /mnt/images
           df -h / /mnt
+      - name: Publish ${{ matrix.recipe }}
+        if: ${{ inputs.publish }}
+        env:
+          RECIPE: ${{ matrix.recipe }}
+          TOKEN: ${{ github.token }}
+        run: |
+          image="oras://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cryoboost-images:$RECIPE"
+          echo "$TOKEN" | apptainer registry login -u "$GITHUB_ACTOR" --password-stdin oras://ghcr.io
+          # The registry ends an upload after ten minutes. Trying again is cheap beside building again.
+          for try in 1 2 3; do
+            if apptainer push "/mnt/images/$RECIPE.sif" "$image"; then
+              echo "Published as \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "try $try failed"
+            sleep 60
+          done
+          exit 1
