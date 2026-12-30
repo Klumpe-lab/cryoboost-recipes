@@ -20,10 +20,10 @@ the recipe that built the image. The recipe's helpers and locks are in the image
   and in the tables below. If a source named here is no longer available, open an issue at
   https://github.com/Klumpe-lab/cryoboost-recipes and we provide it, for three years after the image was published.
 - **NVIDIA's libraries**: an image holds NVIDIA's CUDA libraries unmodified. They come from conda-forge, from
-  NVIDIA's pip packages, or (RELION's cuFFT) from the CUDA toolkit, and they are used under NVIDIA's licence for them,
-  with NVIDIA GPUs. An image holds no CUDA compiler, profiler or debugger, because NVIDIA's licence keeps those for
-  internal use. The one exception is the ptxas that Triton carries inside its own package, which torch.compile
-  needs. The build fails if it finds any other.
+  NVIDIA's pip packages, or (the cuFFT of RELION and RELION-5 Neon, and Neon's CUDA runtime and cuBLAS) from the CUDA
+  toolkit, and they are used under NVIDIA's licence for them, with NVIDIA GPUs. An image holds no CUDA compiler,
+  profiler or debugger, because NVIDIA's licence keeps those for internal use. The one exception is the ptxas that
+  Triton carries inside its own package, which torch.compile needs. The build fails if it finds any other.
 - **conda packages** come from conda-forge through Miniforge, never from Anaconda's channels. Warp's environment
   also takes Warp from its own channel and CUDA runtime libraries from NVIDIA's.
 - **Ubuntu 24.04 packages** come from Ubuntu's archive as it was on the date that `APT_SNAPSHOT` in `build_env.sh`
@@ -46,6 +46,20 @@ https://github.com/3dem/topaz at c8dd487cbf9d27139d0d430068033fb90dd9a393), the 
 https://github.com/3dem/relion-classranker at 352adf8b690ba56e9f4073cfee41c8fcad3dfb81), Blush (MIT), DynaMight
 (BSD-3-Clause) and ModelAngelo (MIT). PyQt5 5.15.9 is GPL-3.0, and its source is on PyPI. PyTorch is BSD-3-Clause,
 with NVIDIA's CUDA libraries from pip.
+
+### relion_neon: `relion-neon-5.1.1-01fc770_torch-2.8.0_cuda12.9_ubuntu24.04`
+
+| Part | Licence | Source | Commit or version |
+|---|---|---|---|
+| RELION-5 Neon | GPL-2.0-or-later | https://github.com/LabBMH/relion-5-neon | 01fc770f984dda4ee51d57dc912728ed1b71edbf (5.1.1) |
+| The CUDA runtime (cudart), copied from CUDA 12.9.1 | NVIDIA's CUDA licence | the CUDA toolkit | 12.9.79 |
+| cuFFT, copied from CUDA 12.9.1 | NVIDIA's CUDA licence | the CUDA toolkit | 11.4.1.4 |
+| cuBLAS, copied from CUDA 12.9.1 | NVIDIA's CUDA licence | the CUDA toolkit | 12.9.1.4 |
+| Qt, which PyQt5 loads | LGPL-3.0 | https://download.qt.io/archive/qt/5.15/5.15.19/single/ | 5.15.19 |
+
+Neon is a fork of RELION 5.1.1 and holds work of other projects under the same licence. Its own list of them,
+ATTRIBUTION.md, is in the image beside its licence. The Python tools are those of the RELION image above, at the same
+commits.
 
 ### warp_aretomo: `warp-2.0.0dev41_aretomo2-1.0.0_torch-2.13_cuda12.9_ubuntu24.04`
 

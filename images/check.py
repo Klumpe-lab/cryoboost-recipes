@@ -25,6 +25,7 @@ TOOLS = {
     "napari",
     "pytom",
     "relion",
+    "relion_neon",
     "tilt_filter",
     "warp_aretomo",
 }
