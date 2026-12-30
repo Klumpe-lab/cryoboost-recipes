@@ -1,0 +1,200 @@
+Bootstrap: docker
+From: nvidia/cuda@sha256:020bc241a628776338f4d4053fed4c38f6f7f3d7eb5919fecb8de313bb8ba47c
+# nvidia/cuda:12.9.1-devel-ubuntu24.04 on 2026-11-25, by digest (Apptainer takes a tag or a digest, not both).
+Stage: build
+
+# RELION-5 Neon 5.1.1 with one change of ours that waits upstream as pull request 9, in the environment of
+# relion-neon-5.1.1-01fc770_torch-2.8.0_cuda12.9_ubuntu24.04 (the same locks).
+# The source is commit 0155e8d, directly on Neon's 5.1.1 (01fc770):
+#   0155e8d  the first iteration of a subtomogram refinement or classification, which compares every particle with the
+#            reference by cross-correlation, projects the reference once for each orientation in place of once for each
+#            orientation and shift. That iteration is 7 to 35 times faster. The poses are the same, and the maps differ
+#            by less than a millionth of their standard deviation. RELION_FIRSTITER_CC_OPT=0 turns the change off.
+# When a release of Neon has it, an image of that release takes the place of this one.
+#
+# Neon is a fork of RELION's 5.1 line that does the same work in less time, here with PyTorch 2.8.0 for CUDA 12.9, in
+# two stages. Its programs have the names, options and files of RELION's, so the two need an image each. Neon compiles
+# here, on NVIDIA's CUDA development image, and is installed into /opt/relion-neon. The image itself is plain Ubuntu
+# 24.04 with that installation, the Python environment and the CUDA libraries Neon loads (the CUDA runtime, cuFFT and
+# cuBLAS). No toolkit, source or build folder is in it, and no NVIDIA base image, so that it can be passed on. It is
+# built without RELION's own window (GUI=OFF).
+# The Python environment is that of the RELION 5.0.1 image, from the same locks: Neon names the same packages.
+
+%files
+    build_env.sh /opt/crboost/build_env.sh
+    licenses.py /opt/crboost/licenses.py
+    relion-neon-5.1.1-01fc770_torch-2.8.0_cuda12.9_ubuntu24.04.conda.lock /opt/locks/conda.lock
+    relion-neon-5.1.1-01fc770_torch-2.8.0_cuda12.9_ubuntu24.04.pip.lock /opt/locks/pip.lock
+
+%post
+    set -e
+    . /opt/crboost/build_env.sh
+    # munge (the daemon) is left out: its postinst runs `su munge`, impossible under a root-only fakeroot, and nothing
+    # here needs it: mpirun starts its ranks inside the container, without Slurm. libmunge-dev stays.
+    apt_install \
+        build-essential gcc-12 g++-12 cmake git curl ca-certificates \
+        libfftw3-dev libtiff-dev openmpi-bin libopenmpi-dev libpng-dev libmunge-dev
+    # CUDA 12.9's libcu++ uses GCC 13's __remove_reference builtin in function signatures, which GCC 13 rejects
+    # (Ubuntu 24.04's default compiler): Neon compiles with GCC 12.
+    export CC=gcc-12 CXX=g++-12 CUDAHOSTCXX=g++-12
+    install_miniforge
+    conda create -n relion-5.0 -y --file /opt/locks/conda.lock
+    P=/opt/miniforge3/envs/relion-5.0/bin/python
+    $P -m pip install --no-cache-dir --no-deps --extra-index-url https://download.pytorch.org/whl/cu129 \
+        -r /opt/locks/pip.lock
+
+    mkdir -p /opt/src
+    git clone https://github.com/LabBMH/relion-5-neon.git /opt/src/relion
+    cd /opt/src/relion
+    # The pull request's commit is on no branch of this repository, so a clone lacks it. It is fetched by its full hash,
+    # which a later push to the pull request doesn't change.
+    git fetch origin 0155e8d2084175caeb40cdef011e1530611ca201
+    git checkout 0155e8d2084175caeb40cdef011e1530611ca201
+    test "$(git rev-parse HEAD~1)" = 01fc770f984dda4ee51d57dc912728ed1b71edbf
+    # Neon's copy of RELION's own Python package (the tomography programs), as its environment.yml installs it (".[vis]").
+    $P -m pip install --no-cache-dir --no-deps ".[vis]"
+
+    # Its own folder: pip's wheel build above leaves a build/ in the source tree.
+    mkdir /opt/src/relion-build
+    cd /opt/src/relion-build
+    cmake \
+        -DCMAKE_INSTALL_PREFIX=/opt/relion-neon \
+        -DENABLE_MPI=ON \
+        "-DCUDA_ARCH=75;80;86;89;90;100" \
+        -DCMAKE_CUDA_COMPILER=/usr/local/cuda-12.9/bin/nvcc \
+        -DCUDA_TOOLKIT_ROOT_DIR=/usr/local/cuda-12.9 \
+        -DCUDA_HOST_COMPILER=/usr/bin/g++-12 \
+        -DGUI=OFF \
+        -DENABLE_TOMO_NEW=ON \
+        -DPYTHON_EXE_PATH=$P \
+        -DFETCH_WEIGHTS=OFF \
+        /opt/src/relion
+    make -j$(nproc)
+    make install
+
+    # The CUDA libraries Neon loads, those it was linked against.
+    CUDA_LIB=/usr/local/cuda-12.9/targets/x86_64-linux/lib
+    mkdir -p /opt/relion-neon/lib
+    cp -a $CUDA_LIB/libcudart.so.12* $CUDA_LIB/libcufft.so.11* $CUDA_LIB/libcublas.so.12* $CUDA_LIB/libcublasLt.so.12* \
+        /opt/relion-neon/lib/
+
+    # The licences of what is built or copied here: Neon with its list of whose work it holds, and the libraries taken
+    # from CUDA, whose licence is the one NVIDIA's pip packages of the same versions carry (in this environment for
+    # torch).
+    record_part relion-neon GPL-2.0-or-later https://github.com/LabBMH/relion-5-neon \
+        0155e8d2084175caeb40cdef011e1530611ca201 \
+        /opt/src/relion/COPYING /opt/src/relion/ATTRIBUTION.md /opt/src/relion/AUTHORS
+    test -e /opt/relion-neon/lib/libcudart.so.12.9.79
+    test -e /opt/relion-neon/lib/libcufft.so.11.4.1.4
+    test -e /opt/relion-neon/lib/libcublas.so.12.9.1.4
+    test -e /opt/relion-neon/lib/libcublasLt.so.12.9.1.4
+    SP=$($P -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+    record_part cudart "NVIDIA CUDA licence" "NVIDIA CUDA 12.9.1, the build stage's base image" 12.9.79 \
+        "$SP/nvidia_cuda_runtime_cu12-12.9.79.dist-info/licenses/License.txt"
+    record_part cufft "NVIDIA CUDA licence" "NVIDIA CUDA 12.9.1, the build stage's base image" 11.4.1.4 \
+        "$SP/nvidia_cufft_cu12-11.4.1.4.dist-info/licenses/License.txt"
+    record_part cublas "NVIDIA CUDA licence" "NVIDIA CUDA 12.9.1, the build stage's base image" 12.9.1.4 \
+        "$SP/nvidia_cublas_cu12-12.9.1.4.dist-info/licenses/License.txt"
+
+    # Verify here, not in %test: a failing %test does not fail an Apptainer build.
+    # Every program the build made is installed.
+    for f in /opt/src/relion-build/bin/*; do test -e "/opt/relion-neon/bin/$(basename "$f")" || { echo "not installed: $f"; exit 1; }; done
+    # The change of pull request 9 is in both refinement programs.
+    grep -q RELION_FIRSTITER_CC_OPT /opt/relion-neon/bin/relion_refine
+    grep -q RELION_FIRSTITER_CC_OPT /opt/relion-neon/bin/relion_refine_mpi
+    # Neon's GPU code is linked into every binary: it must carry Blackwell SASS and PTX (cuobjdump is only here).
+    cuobjdump --list-elf /opt/relion-neon/bin/relion_refine | grep -q sm_100
+    cuobjdump --list-ptx /opt/relion-neon/bin/relion_refine | grep -q sm_100
+    conda_clean
+
+Bootstrap: docker
+From: ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+# ubuntu:24.04 on 2026-11-25, by digest.
+Stage: final
+
+%files
+    build_env.sh /opt/crboost/build_env.sh
+    licenses.py /opt/crboost/licenses.py
+
+%files from build
+    /opt/relion-neon
+    /opt/miniforge3
+    /opt/licenses
+
+%environment
+    export PYTHONNOUSERSITE=1
+    export RELION_HOME=/opt/relion-neon
+    export CONDA_ENV_PATH=/opt/miniforge3/envs/relion-5.0
+    export PATH="$CONDA_ENV_PATH/bin:/opt/miniforge3/bin:$RELION_HOME/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    export LD_LIBRARY_PATH="$CONDA_ENV_PATH/lib:$RELION_HOME/lib:$LD_LIBRARY_PATH"
+    export QT_X11_NO_MITSHM=1
+    export QT_GRAPHICSSYSTEM="native"
+    export DISPLAY=${DISPLAY:-:0.0}
+    # On some clusters' GPU nodes Open MPI hangs while its hwloc probes PCI devices and X displays. The probes are off:
+    # `mpirun --bind-to none` on one node never uses what they find.
+    export HWLOC_COMPONENTS="-linuxio,-pci,-gl"
+    # Ranks copy through shared memory, not by reading each other's memory (CMA). A node that restricts ptrace
+    # (kernel.yama.ptrace_scope 2) refuses that read for every large message, and Open MPI writes "Read -1, expected N,
+    # errno = 1" to the log before it sends the message the plain way. With 64 MB messages on such a node we measured
+    # 23 GB/s with this setting and 7 GB/s without it. Where CMA is allowed, it would save RELION seconds per iteration.
+    # This is Open MPI 4's name for the setting; Open MPI 5 has another.
+    export OMPI_MCA_btl_vader_single_copy_mechanism=none
+
+%post
+    set -e
+    . /opt/crboost/build_env.sh
+    # The run-time halves of the build stage's -dev packages (24.04's 64-bit time_t names: t64), and the X libraries
+    # that napari and PyQt5 load.
+    apt_install \
+        ca-certificates libfftw3-single3 libfftw3-double3 libtiff6 openmpi-bin libopenmpi3t64 libpng16-16t64 \
+        libmunge2 csh tcsh \
+        libx11-6 libxext6 libglu1-mesa
+
+    # Verify here, not in %test: a failing %test does not fail an Apptainer build.
+    export PATH="/opt/miniforge3/envs/relion-5.0/bin:/opt/relion-neon/bin:$PATH"
+    export LD_LIBRARY_PATH="/opt/miniforge3/envs/relion-5.0/lib:/opt/relion-neon/lib"
+    test ! -e /usr/local/cuda
+    # Every library every program loads is in the image.
+    ldd_complete /opt/relion-neon/bin/* /opt/relion-neon/lib/*.so*
+    relion_refine --version
+    command -v mpirun relion_refine_mpi
+    # mpirun starts two ranks on one node (as root only here, in the build).
+    HWLOC_COMPONENTS="-linuxio,-pci,-gl" timeout 120 mpirun --allow-run-as-root --oversubscribe --bind-to none -n 2 true
+    P=/opt/miniforge3/envs/relion-5.0/bin/python
+    $P -m pip check
+    $P -c "import starfile, mrcfile, tomography_python_programs"
+    # get_arch_list() is [] without a GPU; the compiled-in flags are not.
+    $P -c "import torch; a = torch._C._cuda_getArchFlags(); print(torch.__version__, a); assert 'sm_100' in a, a"
+    # PyQt5 (GPL-3.0) has its source on PyPI; the Qt it loads (LGPL-3.0) comes as a wheel without one, so its source
+    # is named here.
+    SP=$($P -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')
+    record_part qt LGPL-3.0-only https://download.qt.io/archive/qt/5.15/5.15.19/single/ 5.15.19 \
+        "$SP/pyqt5_qt5-5.15.19.dist-info/LICENSE"
+    licenses_finish $P
+
+%runscript
+    if [ $# -gt 0 ]; then
+        exec "$@"
+    else
+        exec /bin/bash
+    fi
+
+%test
+    # The real checks run at the end of %post (a failing %test does not fail the build).
+    /opt/relion-neon/bin/relion_refine --version
+
+%labels
+    crboost.tool relion_neon
+    crboost.def relion-neon-5.1.1-0155e8d_torch-2.8.0_cuda12.9_ubuntu24.04
+    org.opencontainers.image.title RELION-5 Neon
+    org.opencontainers.image.version 5.1.1-0155e8d
+    org.opencontainers.image.source https://github.com/Klumpe-lab/cryoboost-recipes
+    org.opencontainers.image.licenses GPL-2.0-or-later (relion-neon); the CUDA runtime, cuFFT and cuBLAS under NVIDIA's CUDA licence; packages under their own, see /opt/licenses
+
+%help
+    RELION-5 Neon 5.1.1 (commit 01fc770) with the faster first iteration of its pull request 9 (commit 0155e8d), a fork
+    of RELION 5.1.1 with RELION's programs, options and files. GPU code for sm_75-sm_100, OpenMPI for one node, the
+    Python tomography programs and torch 2.8.0+cu129 (Blush, class ranker, DynaMight, ModelAngelo), on Ubuntu 24.04.
+    RELION's own window is not in it.
+    Usage:
+      apptainer exec --nv <image>.sif relion_refine --version

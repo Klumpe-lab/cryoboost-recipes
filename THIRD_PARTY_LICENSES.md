@@ -61,6 +61,16 @@ Neon is a fork of RELION 5.1.1 and holds work of other projects under the same l
 ATTRIBUTION.md, is in the image beside its licence. The Python tools are those of the RELION image above, at the same
 commits.
 
+### relion_neon: `relion-neon-5.1.1-0155e8d_torch-2.8.0_cuda12.9_ubuntu24.04`
+
+| Part | Licence | Source | Commit or version |
+|---|---|---|---|
+| RELION-5 Neon | GPL-2.0-or-later | https://github.com/LabBMH/relion-5-neon | 0155e8d2084175caeb40cdef011e1530611ca201 (5.1.1 with pull request 9) |
+
+Neon 5.1.1 (01fc770f984dda4ee51d57dc912728ed1b71edbf) with one change that waits there as pull request 9; the recipe
+says what it does. The same commit is on https://github.com/rtviii/relion-5-neon. The rest of the image is that of the
+one above.
+
 ### warp_aretomo: `warp-2.0.0dev41_aretomo2-1.0.0_torch-2.13_cuda12.9_ubuntu24.04`
 
 | Part | Licence | Source | Commit or version |

@@ -7,7 +7,8 @@ doesn't need CryoBoost: you can build the one you want and use it by itself.
 | What is in the image | Recipe in `images/` | Size |
 |---|---|---|
 | RELION 5.0.1 with its Python tools | `relion-5.0.1-b16a35b_torch-2.8.0_cuda12.9_ubuntu24.04` | 6.7 GB |
-| RELION-5 Neon 5.1.1, a faster fork of RELION 5.1.1, with the same Python tools | `relion-neon-5.1.1-01fc770_torch-2.8.0_cuda12.9_ubuntu24.04` | 8.4 GB |
+| RELION-5 Neon 5.1.1, a faster fork of RELION 5.1.1, with one change that waits upstream and the same Python tools | `relion-neon-5.1.1-0155e8d_torch-2.8.0_cuda12.9_ubuntu24.04` | 8.4 GB |
+| RELION-5 Neon 5.1.1 as released | `relion-neon-5.1.1-01fc770_torch-2.8.0_cuda12.9_ubuntu24.04` | 8.4 GB |
 | WarpTools and M 2.0.0dev41, AreTomo2 1.0.0 | `warp-2.0.0dev41_aretomo2-1.0.0_torch-2.13_cuda12.9_ubuntu24.04` | 7.0 GB |
 | pytom-match-pick 0.14.1 with five changes that wait upstream | `pytom-match-pick-0.14.1-012b0ce-5776863-52a3f3a_cupy-13.6.0_cuda12.9_ubuntu24.04` | 2.3 GB |
 | pytom-match-pick 0.14.0 as released | `pytom-match-pick-0.14.0_cupy-13.6.0_cuda12.9_ubuntu24.04` | 2.3 GB |
