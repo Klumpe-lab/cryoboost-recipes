@@ -71,6 +71,17 @@ Neon 5.1.1 (01fc770f984dda4ee51d57dc912728ed1b71edbf) with one change that waits
 says what it does. The same commit is on https://github.com/rtviii/relion-5-neon. The rest of the image is that of the
 one above.
 
+### warp_aretomo: `warp-2.0.0dev41-f8e8876_aretomo2-1.0.0_torch-2.13_cuda12.9_ubuntu24.04`
+
+| Part | Licence | Source | Commit or version |
+|---|---|---|---|
+| Warp (WarpTools, M) | GPL-3.0-only | https://github.com/warpem/warp | 9984e1ec1b825d5c9f87c6a104239ad63f0cae4e (v2.0.0dev41), its FFTW header corrected as in f8e8876cda4638067f7454b2013f6cfc729f5f06 |
+| AreTomo2 | BSD-3-Clause | https://github.com/czimaginginstitute/AreTomo2 | f7d1d44c6cb68756be4776b4c3a79a02f491e278 (v1.0.0) |
+
+The environment is conda-forge's PyTorch 2.13 with Intel's MKL (Intel Simplified Software License) and CUDA 12.9
+runtime libraries. Warp's native library is compiled here; the change to its source is
+`/opt/licenses/warp/fftw-header.patch` in the image. The compilers stay out of it.
+
 ### warp_aretomo: `warp-2.0.0dev41_aretomo2-1.0.0_torch-2.13_cuda12.9_ubuntu24.04`
 
 | Part | Licence | Source | Commit or version |

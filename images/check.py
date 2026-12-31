@@ -107,6 +107,9 @@ def check_shape(recipe: Path) -> list:
     return problems
 
 
+COPIED_LOCK = r"^\s+(\S+\.lock)\s+/opt/locks/"
+
+
 def packages(lock: Path) -> list:
     names = []
     for line in lock.read_text().splitlines():
@@ -120,7 +123,10 @@ def packages(lock: Path) -> list:
 
 def check_locks(recipe: Path) -> list:
     problems = []
-    locks = re.findall(r"^\s+(\S+\.lock)\s+/opt/locks/", recipe.read_text(), re.M)
+    text = recipe.read_text()
+    locks = re.findall(COPIED_LOCK, text, re.M)
+    # A stage that compiles may install compilers; only what the last stage installs is in the image.
+    in_image = set(re.findall(COPIED_LOCK, re.split(r"^Stage: ", text, flags=re.M)[-1], re.M))
     if not locks:
         problems.append("it copies no lock to /opt/locks")
     for name in locks:
@@ -128,7 +134,7 @@ def check_locks(recipe: Path) -> list:
         if not lock.exists():
             continue  # check_shape has said so
         found = sorted({p for p in packages(lock) if CUDA_TOOLS.fullmatch(p)})
-        if found:
+        if found and name in in_image:
             problems.append(f"{name} installs {', '.join(found)}, which NVIDIA's licence keeps for internal use")
     return problems
 
