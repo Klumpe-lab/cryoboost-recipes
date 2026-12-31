@@ -124,6 +124,11 @@ image holds no model weights. TensorFlow is Apache-2.0, and CUDA 11.2 and cuDNN 
 cryoCARE 0.3.0 (BSD-3-Clause) and TensorFlow 2.4 (Apache-2.0) from PyPI, with CUDA 11.0 and cuDNN 8 from
 conda-forge. Nothing in this image is built or downloaded outside its package managers.
 
+### miss_alignment: `miss_alignment-0.3.0_torch-2.8.0_cuda12.9_ubuntu24.04`
+
+miss-alignment 0.3.0 (BSD-3-Clause), torch-projectors 0.13.1 (MIT) and warpylib 1.3.0 (MIT), with PyTorch 2.8.0
+and NVIDIA's CUDA libraries from pip. Nothing in this image is built or downloaded outside its package managers.
+
 ### miss_alignment: `miss_alignment-0.2.0_torch-2.8.0_cuda12.9_ubuntu24.04`
 
 miss-alignment 0.2.0 (BSD-3-Clause), torch-projectors 0.12.0 (MIT) and warpylib 1.0.1 (MIT), with PyTorch 2.8.0

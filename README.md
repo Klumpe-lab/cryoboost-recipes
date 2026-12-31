@@ -12,6 +12,7 @@ doesn't need CryoBoost: you can build the one you want and use it by itself.
 | WarpTools and M 2.0.0dev41, AreTomo2 1.0.0 | `warp-2.0.0dev41_aretomo2-1.0.0_torch-2.13_cuda12.9_ubuntu24.04` | 7.0 GB |
 | pytom-match-pick 0.14.1 with five changes that wait upstream | `pytom-match-pick-0.14.1-012b0ce-5776863-52a3f3a_cupy-13.6.0_cuda12.9_ubuntu24.04` | 2.3 GB |
 | pytom-match-pick 0.14.0 as released | `pytom-match-pick-0.14.0_cupy-13.6.0_cuda12.9_ubuntu24.04` | 2.3 GB |
+| miss-alignment 0.3.0 | `miss_alignment-0.3.0_torch-2.8.0_cuda12.9_ubuntu24.04` | 4.3 GB |
 | miss-alignment 0.2.0 | `miss_alignment-0.2.0_torch-2.8.0_cuda12.9_ubuntu24.04` | 4.5 GB |
 | IsoNet2 | `isonet2-a266ff4_torch-2.8.0_cuda12.9_ubuntu24.04` | 5.5 GB |
 | cryoCARE 0.3.0 | `cryocare-0.3.0_tensorflow-2.4_cuda11.0_ubuntu24.04` | 2.5 GB |
